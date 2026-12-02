@@ -1332,7 +1332,7 @@ network_listen(network_listener nl)
 
     nlistener *l = (nlistener *) nl.ptr;
 
-    int status = listen(l->fd, 5);
+    int status = listen(l->fd, SOMAXCONN);
     if (status < 0)
         log_perror("Failed to listen");
     return status < 0 ? 0 : 1;
