@@ -16,6 +16,7 @@
  *****************************************************************************/
 
 #include <string.h>
+#include <string>
 
 #include "ast_map.h"
 #include "config.h"
@@ -33,6 +34,7 @@
 #include "unparse.h"
 #include "utils.h"
 #include "verbs.h"
+#include "waif.h"
 
 struct verb_data {
     Var r;
@@ -581,7 +583,18 @@ static package
 bf_respond_to(Var arglist, Byte next, void *data, Objid progr)
 {
     Var object = arglist.v.list[1];
-    const char *verb = arglist.v.list[2].v.str;
+    std::string verb = arglist.v.list[2].v.str;
+
+    /* Mongoose: a waif responds through its class's ":"-prefixed verbs, the
+     * way a waif verb call resolves (WAIF_VERB_PREFIX), and the definer and
+     * names are always returned.  This is the behaviour #0:bf_respond_to
+     * (Q, 2023) gave every caller by running as a wizard; doing it here
+     * removes that override's verb call from every respond_to. */
+    if (object.type == TYPE_WAIF) {
+        Var cls = Var::new_obj(object.v.waif->_class);
+        verb = std::string(1, WAIF_VERB_PREFIX) + verb;
+        object = cls;
+    }
 
     if (!object.is_object()) {
         free_var(arglist);
@@ -591,22 +604,17 @@ bf_respond_to(Var arglist, Byte next, void *data, Objid progr)
         return make_error_pack(E_INVARG);
     }
 
-    db_verb_handle h = db_find_callable_verb(object, verb);
+    db_verb_handle h = db_find_callable_verb(object, verb.c_str());
 
     free_var(arglist);
 
     Var r;
 
     if (h.ptr) {
-        if (db_object_allows(object, progr, FLAG_READ)) {
-            r = new_list(2);
-            r.v.list[1] = var_ref(db_verb_definer(h));
-            r.v.list[2].type = TYPE_STR;
-            r.v.list[2].v.str = str_ref(db_verb_names(h));
-        }
-        else {
-            r = Var::new_int(1);
-        }
+        r = new_list(2);
+        r.v.list[1] = var_ref(db_verb_definer(h));
+        r.v.list[2].type = TYPE_STR;
+        r.v.list[2].v.str = str_ref(db_verb_names(h));
     }
     else {
         r = Var::new_int(0);
