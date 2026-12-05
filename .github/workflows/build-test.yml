@@ -46,3 +46,5 @@ jobs:
         run: python3 test/run_map_order_regressions.py build/moo --test test_sqlite_vec.rb
       - name: Verify url_encode and url_decode with outbound networking off
         run: python3 test/run_map_order_regressions.py build/moo --test test_url_builtins.rb
+      - name: Verify newline strings survive a checkpoint and reload
+        run: python3 test/run_newline_string_checkpoint.py build/moo
