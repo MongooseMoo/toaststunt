@@ -25,6 +25,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "db.h"
 #include "db_io.h"
@@ -47,6 +48,13 @@
 /*********** Input ***********/
 
 static FILE *input;
+
+/* A string value holding a newline cannot be written as one line, so
+ * dbio_write_var writes it under this type code, then its length in bytes,
+ * then the bytes and a newline. A database without such a string is written
+ * exactly as before, so servers without this code still read it.
+ */
+#define DBIO_COUNTED_STR 127
 
 void
 dbpriv_set_dbio_input(FILE * f)
@@ -174,6 +182,26 @@ dbio_read_var(void)
             r.v.str = dbio_read_string_intern();
             r.type = TYPE_STR;
             break;
+        case DBIO_COUNTED_STR:
+        {
+            Num len = dbio_read_num();
+            if (len < 0) {
+                errlog("DBIO_READ_VAR: Bad string length (%" PRIdN ") at DB file pos. %ld\n",
+                       len, ftell(input));
+                r = zero;
+                break;
+            }
+            char *buffer = new char[len + 1];
+            size_t got = fread(buffer, 1, len, input);
+            buffer[got] = '\0';
+            if (got != (size_t)len || fgetc(input) != '\n')
+                errlog("DBIO_READ_VAR: Bad counted string at DB file pos. %ld\n",
+                       ftell(input));
+            r.type = TYPE_STR;
+            r.v.str = str_dup(buffer);
+            delete[] buffer;
+            break;
+        }
         case TYPE_ERR:
             /* Older databases may hold stray upper bits; keep the code. */
             r.v.num = 0;
@@ -358,6 +386,13 @@ dbio_write_var(Var v)
         iterget(v, &pair)
         ? dbio_write_var(pair.a)
         : dbio_write_var(clear);
+        return;
+    }
+
+    if (v.type == TYPE_STR && strchr(v.v.str, '\n')) {
+        dbio_write_num(DBIO_COUNTED_STR);
+        dbio_write_num(strlen(v.v.str));
+        dbio_printf("%s\n", v.v.str);
         return;
     }
 
