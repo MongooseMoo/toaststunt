@@ -291,32 +291,27 @@ bf_valid(Var arglist, Byte next, void *vdata, Objid progr)
 {   /* (object [, expected incarnation]) */
     Var r;
 
-    if (arglist.v.list[1].is_object()) {
-        r.type = TYPE_INT;
-        r.v.num = is_valid(arglist.v.list[1]);
-    }
-    else {
+    /* Mongoose: a waif is always valid and a value that is no object never is,
+     * as $bf_layer:bf_valid answered for every caller. */
+    r.type = TYPE_INT;
+    if (arglist.v.list[1].type == TYPE_WAIF) {
         free_var(arglist);
-        return make_error_pack(E_TYPE);
+        r.v.num = 1;
+        return make_var_pack(r);
     }
+    r.v.num = arglist.v.list[1].is_object() && is_valid(arglist.v.list[1]);
 
     if (r.v.num && arglist.v.list[0].v.num == 2) {
-        Var object = arglist.v.list[1];
-        if (object.type == TYPE_WAIF) {
-            // Waifs have reference identity, rather than recycled object slots.
+        Var incarnation;
+        db_prop_handle identity = db_find_property(arglist.v.list[1], "incarnation_id", &incarnation);
+        if (!identity.ptr) {
             r.v.num = 0;
+        } else if (!db_property_allows(identity, progr, PF_READ)) {
+            free_var(arglist);
+            return make_error_pack(E_PERM);
         } else {
-            Var incarnation;
-            db_prop_handle identity = db_find_property(object, "incarnation_id", &incarnation);
-            if (!identity.ptr) {
-                r.v.num = 0;
-            } else if (!db_property_allows(identity, progr, PF_READ)) {
-                free_var(arglist);
-                return make_error_pack(E_PERM);
-            } else {
-                r.v.num = incarnation.type == TYPE_STR && *incarnation.v.str &&
-                          !std::strcmp(incarnation.v.str, arglist.v.list[2].v.str);
-            }
+            r.v.num = incarnation.type == TYPE_STR && *incarnation.v.str &&
+                      !std::strcmp(incarnation.v.str, arglist.v.list[2].v.str);
         }
     }
 
@@ -1111,6 +1106,10 @@ bf_isa(Var arglist, Byte next, void *vdata, Objid progr)
     Var object = arglist.v.list[1];
     Var parent = arglist.v.list[2];
     bool return_obj = (arglist.v.list[0].v.num > 2 && is_true(arglist.v.list[3]));
+
+    /* Mongoose: a waif as the parent stands for its class ($bf_layer:bf_isa). */
+    if (parent.type == TYPE_WAIF)
+        parent = Var::new_obj(parent.v.waif->_class);
 
     if (!object.is_object() || (!is_obj_or_list_of_objs(parent) && parent.type != TYPE_ANON)) {
         free_var(arglist);

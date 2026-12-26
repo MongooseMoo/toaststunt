@@ -1,9 +1,9 @@
 require 'test_helper'
 
 class TestIncarnationValidity < Test::Unit::TestCase
-  def test_bad_argument_types_keep_native_errors
+  def test_non_objects_are_never_valid
     run_test_as('wizard') do
-      assert_equal E_TYPE, evaluate('valid(42)')
+      ['42', '"text"', '{}', '1.5', 'E_PERM'].each { |v| assert_equal 0, evaluate("valid(#{v})") }
       assert_equal E_TYPE, evaluate('valid(player, 42)')
       @sock.close
     end
